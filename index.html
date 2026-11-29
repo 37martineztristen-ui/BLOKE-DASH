@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101225">
+  <title>BLOKE DASH — Neon platformer</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101225;--panel:#1b1e38;--pink:#ff4d9d;--cyan:#54f4e8;--text:#f4f4ff;--muted:#a8accb}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#222650 0,var(--bg) 62%);color:var(--text);font-family:ui-rounded,system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center;padding:24px}
+    main{width:min(100%,1000px)}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 18px}h1{font-size:clamp(1.7rem,5vw,2.7rem);margin:0;letter-spacing:.08em;text-shadow:0 0 20px #ff4d9d77}h1 span{color:var(--cyan)}.tag{color:var(--muted);font-size:.9rem}
+    .shell{background:#12152a;border:1px solid #ffffff20;border-radius:20px;padding:14px;box-shadow:0 24px 80px #0007}.stage{position:relative;overflow:hidden;border-radius:13px;background:#11142a;aspect-ratio:16/7;min-height:230px}canvas{display:block;width:100%;height:100%;touch-action:none}
+    .overlay{position:absolute;inset:0;display:grid;place-items:center;background:#0d1020ad;text-align:center;padding:20px}.overlay.hidden{display:none}.card{max-width:480px}.card h2{font-size:clamp(1.5rem,4vw,2.4rem);margin:0 0 8px}.card p{color:var(--muted);line-height:1.55}.controls,.toolbar{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:14px}button{border:0;border-radius:11px;padding:11px 17px;color:#111426;background:var(--cyan);font-weight:800;font-size:.95rem;cursor:pointer;transition:transform .12s,filter .12s}button:hover{transform:translateY(-2px);filter:brightness(1.08)}button:active{transform:translateY(0)}button.secondary{color:var(--text);background:#343858}button.pink{background:var(--pink);color:white}button.selected{outline:2px solid white;outline-offset:2px}.toolbar{justify-content:space-between;align-items:center;padding:3px 2px 0}.toolbar .group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.toolbar button{font-size:.85rem;padding:9px 13px}.status{color:var(--muted);font-size:.9rem}.help{font-size:.88rem;color:var(--muted);text-align:center;line-height:1.5;margin:13px 0 2px}.badge{display:inline-block;padding:4px 8px;border-radius:7px;background:#ffffff12;color:var(--cyan);font-weight:700;font-size:.8rem}
+    @media(max-width:600px){body{padding:13px}.shell{padding:8px}.stage{min-height:250px;aspect-ratio:4/3}.toolbar{align-items:flex-start}.toolbar .group{gap:6px}.toolbar button{padding:8px 10px}}
+  </style>
+</head>
+<body>
+<main>
+  <header><div><h1>BLOKE <span>DASH</span></h1><div class="tag">A tiny neon jump-and-build game</div></div><span class="badge">PLAY · BUILD · REPEAT</span></header>
+  <section class="shell" aria-label="Bloke Dash game">
+    <div class="stage" id="stage">
+      <canvas id="game" aria-label="Game canvas"></canvas>
+      <div class="overlay" id="home"><div class="card"><h2>Ready to dash?</h2><p>Jump over the neon hazards—or make a course of your own.</p><div class="controls"><button id="playBtn">▶ Play</button><button class="pink" id="makeBtn">✦ Make a level</button></div><p><small>Jump with <b>Space</b>, <b>↑</b>, click, or tap.</small></p></div></div>
+      <div class="overlay hidden" id="result"><div class="card"><h2 id="resultTitle">Crash!</h2><p id="resultText">Try that section again.</p><div class="controls"><button id="retryBtn">↻ Try again</button><button class="secondary" id="resultEditorBtn">✦ Level editor</button><button class="secondary" id="homeBtn">⌂ Home</button></div></div></div>
+    </div>
+    <div class="toolbar" id="editorBar" hidden>
+      <div class="group"><button class="selected" id="spikeTool">▲ Spike</button><button class="secondary" id="blockTool">■ Block</button><button class="secondary" id="eraseTool">⌫ Erase</button></div>
+      <div class="group"><span class="status" id="editorStatus">Tap the grid to place hazards</span><button class="secondary" id="clearBtn">Clear</button><button id="saveBtn">Save level</button><button class="pink" id="testBtn">▶ Test</button></div>
+    </div>
+    <p class="help" id="helpText">A little timing goes a long way. Make your own level and save it in this browser.</p>
+  </section>
+</main>
+<script>
+(()=>{
+  const canvas=document.querySelector('#game'),ctx=canvas.getContext('2d'),stage=document.querySelector('#stage');
+  const home=document.querySelector('#home'),result=document.querySelector('#result'),editorBar=document.querySelector('#editorBar'),helpText=document.querySelector('#helpText');
+  const W=960,H=420,FLOOR=340,CELL=48,PLAYER=30;
+  let mode='home',tool='spike',objects=[],player={x:100,y:FLOOR-PLAYER,vy:0,ground:true},camera=0,last=0,elapsed=0,dead=false,won=false,custom=false,gridCols=40;
+  const stored=()=>{try{return JSON.parse(localStorage.getItem('blokeDashLevel')||'[]')}catch{return[]}};
+  function resize(){const dpr=Math.min(devicePixelRatio||1,2),r=stage.getBoundingClientRect();canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);ctx.setTransform(canvas.width/W,0,0,canvas.height/H,0,0);draw()}
+  function defaultCourse(){return [520,760,1000,1260,1510,1810,2070,2370,2640,2950,3240].map((x,i)=>({x,type:i%4===2?'block':'spike',y:FLOOR-(i%4===2?48:0)}))}
+  function start(course,isCustom=false){objects=course.map(o=>({...o}));custom=isCustom;mode='play';player={x:100,y:FLOOR-PLAYER,vy:0,ground:true};camera=0;elapsed=0;dead=false;won=false;home.classList.add('hidden');result.classList.add('hidden');editorBar.hidden=true;helpText.textContent='Jump with Space, ↑, click, or tap. Keep moving!';last=performance.now();requestAnimationFrame(loop)}
+  function openEditor(){mode='edit';objects=stored();home.classList.add('hidden');result.classList.add('hidden');editorBar.hidden=false;helpText.textContent='Choose a tool, then tap a grid cell to place or remove an obstacle.';draw()}
+  function showResult(success){mode='result';won=success;result.classList.remove('hidden');document.querySelector('#resultTitle').textContent=success?'Level cleared!':'Crash!';document.querySelector('#resultText').textContent=success?'Nice run! You made it to the finish.':'That one got you. Give it another try!';helpText.textContent=success?'Course complete.':'Jump a little earlier or edit the level.'}
+  function jump(){if(mode==='play'&&!dead&&player.ground){player.vy=-640;player.ground=false}}
+  function loop(now){if(mode!=='play')return;let dt=Math.min((now-last)/1000,.033);last=now;elapsed+=dt;player.vy+=1750*dt;player.y+=player.vy*dt;if(player.y>=FLOOR-PLAYER){player.y=FLOOR-PLAYER;player.vy=0;player.ground=true}player.x+=300*dt;camera=Math.max(0,player.x-220);
+    for(const o of objects){if(o.x<player.x+PLAYER&&o.x+(o.type==='block'?CELL:CELL)<player.x+PLAYER+8&&o.x+CELL>player.x+5){if(o.type==='block'){if(player.y+PLAYER>o.y+7&&player.y<o.y+CELL-4){showResult(false);break}}else{const px=player.x+PLAYER*.7,rel=px-o.x;if(rel>0&&rel<CELL*.8&&player.y+PLAYER>FLOOR-((rel/(CELL*.8))*CELL)-3){showResult(false);break}}}}
+    if(mode!=='play')return;if(player.x>gridCols*CELL+100){showResult(true);return}draw();requestAnimationFrame(loop)}
+  function rounded(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+  function draw(){if(!ctx)return;ctx.clearRect(0,0,W,H);const grad=ctx.createLinearGradient(0,0,0,H);grad.addColorStop(0,'#171b3b');grad.addColorStop(1,'#101225');ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+    ctx.save();ctx.globalAlpha=.25;ctx.strokeStyle='#59638c';ctx.lineWidth=1;for(let x=-(camera*.35%60);x<W;x+=60){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=20;y<H;y+=60){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}ctx.restore();
+    // distant neon skyline
+    for(let i=0;i<12;i++){let x=((i*130-camera*.18)%(W+130)+W+130)%(W+130)-80;let hh=40+(i*37%100);ctx.fillStyle='#25294b';ctx.fillRect(x,FLOOR-hh,60,hh)}
+    ctx.fillStyle='#171b35';ctx.fillRect(0,FLOOR,W,H-FLOOR);ctx.fillStyle='#54f4e8';ctx.shadowColor='#54f4e8';ctx.shadowBlur=15;ctx.fillRect(0,FLOOR,W,3);ctx.shadowBlur=0;
+    if(mode==='edit')drawGrid();
+    const visible=objects.filter(o=>o.x-camera>-CELL&&o.x-camera<W+CELL);for(const o of visible){let x=o.x-camera;if(o.type==='spike'){ctx.fillStyle='#ff4d9d';ctx.shadowColor='#ff4d9d';ctx.shadowBlur=13;ctx.beginPath();ctx.moveTo(x,FLOOR);ctx.lineTo(x+CELL/2,FLOOR-CELL);ctx.lineTo(x+CELL,FLOOR);ctx.closePath();ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#ffd2e6';ctx.lineWidth=2;ctx.stroke()}else{rounded(x,o.y,CELL,CELL,5,'#ff4d9d');ctx.strokeStyle='#ffd2e6';ctx.lineWidth=2;ctx.strokeRect(x+5,o.y+5,CELL-10,CELL-10)}}
+    if(mode==='play'||mode==='result'){const px=player.x-camera;ctx.save();ctx.translate(px+PLAYER/2,player.y+PLAYER/2);ctx.rotate(elapsed*5);ctx.shadowColor='#54f4e8';ctx.shadowBlur=18;rounded(-PLAYER/2,-PLAYER/2,PLAYER,PLAYER,5,'#54f4e8');ctx.shadowBlur=0;ctx.fillStyle='#101225';ctx.fillRect(-7,-4,4,4);ctx.fillRect(3,-4,4,4);ctx.restore();
+      ctx.fillStyle='#fff';ctx.font='bold 17px system-ui';ctx.fillText(custom?'YOUR LEVEL':'NEON RUN',24,34);ctx.fillStyle='#ffffff55';ctx.fillRect(24,48,210,7);ctx.fillStyle='#54f4e8';ctx.fillRect(24,48,210*Math.min(player.x/(gridCols*CELL+100),1),7)}
+    if(mode==='edit'){ctx.fillStyle='#fff';ctx.font='bold 17px system-ui';ctx.fillText('LEVEL EDITOR',24,34);ctx.fillStyle='#a8accb';ctx.font='14px system-ui';ctx.fillText('Tap a cell below to place hazards',24,57)}
+    if(mode==='home'){ctx.fillStyle='#54f4e8';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('▲   ▲      ■       ▲   ▲       ▲',W/2,FLOOR-35);ctx.textAlign='left'}
+  }
+  function drawGrid(){ctx.save();ctx.globalAlpha=.28;ctx.strokeStyle='#d5daff';ctx.lineWidth=1;for(let x=0;x<=gridCols*CELL;x+=CELL){ctx.beginPath();ctx.moveTo(x-camera,FLOOR-3);ctx.lineTo(x-camera,FLOOR-3-CELL*3);ctx.stroke()}for(let y=FLOOR-CELL;y>=FLOOR-CELL*3;y-=CELL){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}ctx.restore();}
+  function canvasPoint(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}}
+  canvas.addEventListener('pointerdown',e=>{if(mode==='edit'){const p=canvasPoint(e),wx=p.x+camera,cellX=Math.floor(wx/CELL)*CELL;if(p.y<FLOOR-CELL*3||p.y>FLOOR-CELL) return;const existing=objects.findIndex(o=>o.x===cellX);if(tool==='erase'){if(existing>=0)objects.splice(existing,1)}else{if(existing>=0)objects.splice(existing,1);objects.push({x:cellX,type:tool,y:tool==='block'?FLOOR-CELL:FLOOR-CELL});objects.sort((a,b)=>a.x-b.x)}draw();document.querySelector('#editorStatus').textContent=`${objects.length} obstacle${objects.length===1?'':'s'} placed`;return}if(mode==='play')jump()});
+  document.addEventListener('keydown',e=>{if(['Space','ArrowUp','KeyW'].includes(e.code)){e.preventDefault();jump()}if(e.code==='Escape'&&mode==='play'){mode='home';home.classList.remove('hidden');editorBar.hidden=true;draw()}});
+  document.querySelector('#playBtn').onclick=()=>start(defaultCourse());document.querySelector('#makeBtn').onclick=openEditor;
+  document.querySelector('#retryBtn').onclick=()=>start(custom?stored():defaultCourse(),custom);document.querySelector('#resultEditorBtn').onclick=openEditor;document.querySelector('#homeBtn').onclick=()=>{mode='home';result.classList.add('hidden');home.classList.remove('hidden');editorBar.hidden=true;helpText.textContent='A little timing goes a long way. Make your own level and save it in this browser.';draw()};
+  function setTool(t){tool=t;for(const id of ['spike','block','erase'])document.querySelector('#'+id+'Tool').className=(id===t?'':'secondary')+(id===t?' selected':'')}
+  document.querySelector('#spikeTool').onclick=()=>setTool('spike');document.querySelector('#blockTool').onclick=()=>setTool('block');document.querySelector('#eraseTool').onclick=()=>setTool('erase');
+  document.querySelector('#clearBtn').onclick=()=>{objects=[];draw();document.querySelector('#editorStatus').textContent='Level cleared'};
+  document.querySelector('#saveBtn').onclick=()=>{try{localStorage.setItem('blokeDashLevel',JSON.stringify(objects));custom=true;document.querySelector('#editorStatus').textContent='Saved in this browser ✓'}catch{document.querySelector('#editorStatus').textContent='Could not save in this browser'}};
+  document.querySelector('#testBtn').onclick=()=>{if(objects.length===0){document.querySelector('#editorStatus').textContent='Place at least one obstacle first';return}const course=objects.map(o=>({...o}));gridCols=Math.max(40,Math.ceil((Math.max(...course.map(o=>o.x))+CELL+600)/CELL));start(course,true)};
+  window.addEventListener('resize',resize);setTool('spike');resize();draw();
+})();
+</script>
+</body>
+</html>
